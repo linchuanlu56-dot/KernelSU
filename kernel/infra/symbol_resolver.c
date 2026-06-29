@@ -156,7 +156,6 @@ static void resolve_symbol_by_proc_kallsyms(struct ksu_lookup_symbol_ctx *ctx)
         char *line = buf;
         char *end = buf + ret;
         char *p, *name_start, *addr_str;
-        unsigned long addr;
         int i;
 
         buf[ret] = '\0';
