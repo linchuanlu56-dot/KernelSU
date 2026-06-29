@@ -218,7 +218,7 @@ static void resolve_symbol_by_proc_kallsyms(struct ksu_lookup_symbol_ctx *ctx)
                 break;
             }
 
-next_line:
+        next_line:
             line = p + 1;
         }
 

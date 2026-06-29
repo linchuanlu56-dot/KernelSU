@@ -12,6 +12,7 @@ use prop_rs_android::sys_prop;
 use rustix::process::chdir;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 pub fn on_post_data_fs() -> Result<()> {
     if ksucalls::is_uapi_version_mismatch() {
@@ -107,7 +108,6 @@ pub fn on_post_data_fs() -> Result<()> {
     // exec modules post-fs-data scripts with per-script timeout
     // Each script gets max 60s to prevent a misbehaving module from
     // hanging the entire boot sequence.
-    use std::time::Duration;
     if let Err(e) =
         crate::module::exec_stage_script_with_timeout("post-fs-data", Duration::from_secs(60))
     {
