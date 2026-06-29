@@ -245,6 +245,89 @@ pub fn exec_script<T: AsRef<Path>>(path: T, wait: bool) -> Result<()> {
     result.map_err(|e| anyhow!("Failed to exec {}: {e}", path.as_ref().display()))
 }
 
+/// Execute a script with a timeout. If the script does not finish within
+/// `timeout`, it is killed and an error is returned.
+pub fn exec_script_with_timeout<T: AsRef<Path>>(
+    path: T,
+    timeout: std::time::Duration,
+) -> Result<()> {
+    info!("exec {} (timeout: {:?})", path.as_ref().display(), timeout);
+
+    let is_module_script = path.as_ref().starts_with(defs::MODULE_DIR);
+    let module_id = if is_module_script {
+        path.as_ref()
+            .strip_prefix(defs::MODULE_DIR)
+            .ok()
+            .and_then(|p| p.components().next())
+            .and_then(|c| c.as_os_str().to_str())
+            .map(ToString::to_string)
+    } else {
+        None
+    };
+
+    let validated_module_id = module_id
+        .as_ref()
+        .and_then(|id| match validate_module_id(id) {
+            Ok(()) => Some(id.as_str()),
+            Err(e) => {
+                warn!(
+                    "Invalid module ID '{id}' from '{}': {e}",
+                    path.as_ref().display()
+                );
+                None
+            }
+        });
+
+    let mut command = &mut Command::new(assets::BUSYBOX_PATH);
+    #[cfg(unix)]
+    {
+        command = unsafe {
+            command.pre_exec(|| {
+                detach_process_group(true);
+                switch_cgroups();
+                Ok(())
+            })
+        };
+    }
+    command = command
+        .current_dir(path.as_ref().parent().unwrap())
+        .arg("sh")
+        .arg(path.as_ref())
+        .envs(get_common_script_envs(validated_module_id));
+
+    let mut child = command
+        .spawn()
+        .map_err(|e| anyhow!("Failed to spawn {}: {e}", path.as_ref().display()))?;
+
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if status.success() {
+                    return Ok(());
+                }
+                bail!("{} exited with status: {}", path.as_ref().display(), status);
+            }
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    warn!(
+                        "{} timed out after {:?}, killing",
+                        path.as_ref().display(),
+                        timeout
+                    );
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    bail!("{} timed out after {:?}", path.as_ref().display(), timeout);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                bail!("Failed to wait on {}: {e}", path.as_ref().display());
+            }
+        }
+    }
+}
+
 pub fn exec_stage_script(stage: &str, block: bool) -> Result<()> {
     let metamodule_dir = metamodule::get_metamodule_path().and_then(|path| canonicalize(path).ok());
 
@@ -261,6 +344,31 @@ pub fn exec_stage_script(stage: &str, block: bool) -> Result<()> {
         }
 
         exec_script(&script_path, block)
+    })?;
+
+    Ok(())
+}
+
+/// Like `exec_stage_script`, but each module script gets a per-script timeout.
+pub fn exec_stage_script_with_timeout(
+    stage: &str,
+    per_script_timeout: std::time::Duration,
+) -> Result<()> {
+    let metamodule_dir = metamodule::get_metamodule_path().and_then(|path| canonicalize(path).ok());
+
+    foreach_active_module(|module| {
+        if metamodule_dir.as_ref().is_some_and(|meta_dir| {
+            canonicalize(module).is_ok_and(|resolved| resolved == *meta_dir)
+        }) {
+            return Ok(());
+        }
+
+        let script_path = module.join(format!("{stage}.sh"));
+        if !script_path.exists() {
+            return Ok(());
+        }
+
+        exec_script_with_timeout(&script_path, per_script_timeout)
     })?;
 
     Ok(())

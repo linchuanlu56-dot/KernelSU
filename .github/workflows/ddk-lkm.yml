@@ -33,14 +33,26 @@ jobs:
 
     steps:
     - name: Checkout source code
-      uses: actions/checkout@v7
+      uses: actions/checkout@v6
+
+    - name: Cache ccache
+      uses: actions/cache@v5
+      with:
+        path: ~/.ccache
+        key: ${{ inputs.kmi }}-ccache-${{ github.sha }}
+        restore-keys: |
+          ${{ inputs.kmi }}-ccache-
 
     - name: Build kernelsu.ko
       env:
         EXPECTED_SIZE2: ${{ inputs.expected_size2 }}
         EXPECTED_HASH2: ${{ inputs.expected_hash2 }}
+        CCACHE_DIR: ~/.ccache
+        CCACHE_SLOPPINESS: file_macro,time_macros
       run: |
         git config --global --add safe.directory /__w/KernelSU/KernelSU
+
+        apt-get update -qq && apt-get install -y -qq ccache >/dev/null 2>&1 || true
 
         cd kernel
 
@@ -58,8 +70,11 @@ jobs:
         if [ -n "$EXPECTED_SIZE2" ]; then
           EXTRA_ARGS="KSU_EXPECTED_SIZE2=$EXPECTED_SIZE2 KSU_EXPECTED_HASH2=$EXPECTED_HASH2"
         fi
-        CONFIG_KSU=m CC=clang make $EXTRA_ARGS
-        
+        CC="ccache clang" CONFIG_KSU=m make $EXTRA_ARGS
+
+        echo "=== ccache stats ==="
+        ccache -s
+
         echo "=== Build completed ==="
 
         # Create output directory in GitHub workspace

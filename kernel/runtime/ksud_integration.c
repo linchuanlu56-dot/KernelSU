@@ -648,11 +648,16 @@ void __init ksu_ksud_init()
 
 void __exit ksu_ksud_exit()
 {
-    // TODO:
-    // this should be done before unregister vfs_read_kp
-    // stop_init_rc_hook();
+    // Phase 1: Stop syscall hooks first -- prevent new hook activations
+    // Must be done before unregistering kprobes to avoid races:
+    //   the execve hook (kprobe) may trigger init.rc read, which uses
+    //   the syscall hooks we are about to tear down.
+    stop_init_rc_hook();
+
+    // Phase 2: Unregister kprobe (input event + any vfs_read hook)
     unregister_kprobe(&input_event_kp);
 
+    // Phase 3: Free dynamically allocated resources
     if (module_rc_buf) {
         free_module_rc();
     }

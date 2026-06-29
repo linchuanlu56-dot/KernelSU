@@ -774,13 +774,15 @@ static void __nocfi type_attribute_bounds_av(struct policydb *policydb, struct c
     u32 masked = 0;
 
     source = policydb->type_val_to_struct[scontext->type - 1];
-    BUG_ON(!source);
+    if (WARN_ON(!source))
+        return;
 
     if (!source->bounds)
         return;
 
     target = policydb->type_val_to_struct[tcontext->type - 1];
-    BUG_ON(!target);
+    if (WARN_ON(!target))
+        return;
 
     memset(&lo_avd, 0, sizeof(lo_avd));
 
@@ -833,16 +835,19 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
     for (e = cexpr; e; e = e->next) {
         switch (e->expr_type) {
         case CEXPR_NOT:
-            BUG_ON(sp < 0);
+            if (WARN_ON(sp < 0))
+                return 0;
             s[sp] = !s[sp];
             break;
         case CEXPR_AND:
-            BUG_ON(sp < 1);
+            if (WARN_ON(sp < 1))
+                return 0;
             sp--;
             s[sp] &= s[sp + 1];
             break;
         case CEXPR_OR:
-            BUG_ON(sp < 1);
+            if (WARN_ON(sp < 1))
+                return 0;
             sp--;
             s[sp] |= s[sp + 1];
             break;
@@ -920,12 +925,12 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
                     s[++sp] = mls_level_incomp(l2, l1);
                     continue;
                 default:
-                    BUG();
+                    WARN(1, "SELinux: unexpected MLS operator");
                     return 0;
                 }
                 break;
             default:
-                BUG();
+                WARN(1, "SELinux: unexpected attribute in CEXPR_ATTR");
                 return 0;
             }
 
@@ -937,7 +942,7 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
                 s[++sp] = (val1 != val2);
                 break;
             default:
-                BUG();
+                WARN(1, "SELinux: unexpected operator in constraint comparison");
                 return 0;
             }
             break;
@@ -950,7 +955,7 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
             else if (e->attr & CEXPR_XTARGET) {
                 c = xcontext;
                 if (!c) {
-                    BUG();
+                    WARN(1, "SELinux: CEXPR_XTARGET with NULL xcontext");
                     return 0;
                 }
             }
@@ -961,7 +966,7 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
             else if (e->attr & CEXPR_TYPE)
                 val1 = c->type;
             else {
-                BUG();
+                WARN(1, "SELinux: unexpected attribute in CEXPR_NAMES");
                 return 0;
             }
 
@@ -973,17 +978,18 @@ static int constraint_expr_eval(struct policydb *policydb, struct context *scont
                 s[++sp] = !ebitmap_get_bit(&e->names, val1 - 1);
                 break;
             default:
-                BUG();
+                WARN(1, "SELinux: unexpected operator in CEXPR_NAMES");
                 return 0;
             }
             break;
         default:
-            BUG();
+            WARN(1, "SELinux: unexpected expression type in constraint");
             return 0;
         }
     }
 
-    BUG_ON(sp != 0);
+    if (WARN_ON(sp != 0))
+        return 0;
     return s[0];
 }
 
