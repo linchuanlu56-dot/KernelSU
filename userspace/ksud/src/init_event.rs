@@ -109,7 +109,7 @@ pub fn on_post_data_fs() -> Result<()> {
     // Each script gets max 60s to prevent a misbehaving module from
     // hanging the entire boot sequence.
     if let Err(e) =
-        crate::module::exec_stage_script_with_timeout("post-fs-data", Duration::from_secs(60))
+        crate::module::exec_stage_script_with_timeout("post-fs-data", Duration::from_mins(1))
     {
         warn!("exec post-fs-data scripts failed: {e}");
     }
